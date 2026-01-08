@@ -1,14 +1,13 @@
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
-from app.shemas import UserCreate, UserResponse
-from app.db import get_db, User
-from fastapi import HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-# Create FastAPI instance
+from app.schemas import UserCreate, UserResponse, UserUpdate
+from app.db import get_db, User
+
 app = FastAPI()
 
-# Allow CORS for frontend development
+# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -23,7 +22,7 @@ async def read_root():
     return {"Hello": "World"}
 
 
-# Endpoint to create a new user
+# Create User
 @app.post("/users/", response_model=UserResponse)
 async def create_user(user: UserCreate, db: Session = Depends(get_db)):
     db_user = User(name=user.name, email=user.email)
@@ -33,52 +32,62 @@ async def create_user(user: UserCreate, db: Session = Depends(get_db)):
     return db_user
 
 
-# Endpoint to read users
+# Get All Users
 @app.get("/users/", response_model=list[UserResponse])
 async def read_users(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    users = db.query(User).offset(skip).limit(limit).all()
-    return users
+    return db.query(User).offset(skip).limit(limit).all()
 
 
-# Endpoint to read single user
+# Get One User
 @app.get("/users/{user_id}", response_model=UserResponse)
 async def read_user(user_id: str, db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.id == user_id).first()
+    user = db.query(User).filter_by(id=user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
     return user
 
 
-# Endpoint to update user
+# Full Update (PUT)
 @app.put("/users/{user_id}", response_model=UserResponse)
 async def update_user(user_id: str, user: UserCreate, db: Session = Depends(get_db)):
-    db_user = db.query(User).filter(User.id == user_id).first()
+    db_user = db.query(User).filter_by(id=user_id).first()
+    if not db_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
     db_user.name = user.name
     db_user.email = user.email
+
     db.commit()
     db.refresh(db_user)
     return db_user
 
 
-# Endpoint to update user optional either name or email
+# Partial Update (PATCH)
 @app.patch("/users/{user_id}", response_model=UserResponse)
 async def update_user_option(
-    user_id: str, user: UserCreate, db: Session = Depends(get_db)
+    user_id: str, user: UserUpdate, db: Session = Depends(get_db)
 ):
-    db_user = db.query(User).filter(User.id == user_id).first()
-    if db_user is None:
+    db_user = db.query(User).filter_by(id=user_id).first()
+    if not db_user:
         raise HTTPException(status_code=404, detail="User not found")
-    db_user.name = user.name if user.name is not None else db_user.name
-    db_user.email = user.email if user.email is not None else db_user.email
+
+    if user.name is not None:
+        db_user.name = user.name
+    if user.email is not None:
+        db_user.email = user.email
+
     db.commit()
     db.refresh(db_user)
     return db_user
 
 
-# Endpoint to delete user
+# Delete User
 @app.delete("/users/{user_id}", response_model=UserResponse)
 async def delete_user(user_id: str, db: Session = Depends(get_db)):
-    db_user = db.query(User).filter(User.id == user_id).first()
-    if db_user is None:
+    db_user = db.query(User).filter_by(id=user_id).first()
+    if not db_user:
         raise HTTPException(status_code=404, detail="User not found")
+
     db.delete(db_user)
     db.commit()
     return db_user
